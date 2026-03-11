@@ -1,0 +1,71 @@
+name: Backup Repo to S3 with Email Notification
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch: {}
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install Zip
+        run: sudo apt-get install zip -y
+
+      - name: Archive Repository
+        run: |
+          zip -r repo-backup-${{ github.run_number }}.zip ./
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      - name: Upload backup to S3
+        id: upload
+        run: |
+          aws s3 cp repo-backup-${{ github.run_number }}.zip s3://${{ secrets.S3_BUCKET_NAME }}/backup/repo-backup-${{ github.run_number }}.zip
+
+      # Email notification on success
+      - name: Send Email on Success
+        if: success()
+        uses: dawidd6/action-send-mail@v4
+        with:
+          server_address: ${{ secrets.EMAIL_HOST }}
+          server_port: ${{ secrets.EMAIL_PORT }}
+          username: ${{ secrets.EMAIL_USERNAME }}
+          password: ${{ secrets.EMAIL_PASSWORD }}
+          subject: "✔ Backup Successful - GitHub Backup #${{ github.run_number }}"
+          to: ${{ secrets.EMAIL_TO }}
+          from: ${{ secrets.EMAIL_USERNAME }}
+          body: |
+            Backup success!
+            Repository: ${{ github.repository }}
+            Run number: #${{ github.run_number }}
+            Uploaded file: repo-backup-${{ github.run_number }}.zip
+            S3 Bucket: ${{ secrets.S3_BUCKET_NAME }}
+
+      # Email notification on failure
+      - name: Send Email on Failure
+        if: failure()
+        uses: dawidd6/action-send-mail@v4
+        with:
+          server_address: ${{ secrets.EMAIL_HOST }}
+          server_port: ${{ secrets.EMAIL_PORT }}
+          username: ${{ secrets.EMAIL_USERNAME }}
+          password: ${{ secrets.EMAIL_PASSWORD }}
+          subject: "❌ Backup FAILED - GitHub Backup #${{ github.run_number }}"
+          to: ${{ secrets.EMAIL_TO }}
+          from: ${{ secrets.EMAIL_USERNAME }}
+          body: |
+            Backup failed!
+            Repository: ${{ github.repository }}
+            Check logs here: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
